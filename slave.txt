@@ -1,0 +1,209 @@
+#include <SoftwareSerial.h>
+#include <Servo.h>
+
+SoftwareSerial bluetooth(10, 11); // RX=10, TX=11 
+
+#define ENA 3
+#define IN1 13
+#define IN2 12
+#define IN3 2
+#define IN4 8
+#define ENB 5
+#define led_4 A5
+#define led_revers 4
+int buzzer = A0;
+
+const int trigPin_HEAD = A1;
+const int echoPin_HEAD = A2;
+const int trigPin_REVERS = A3;
+const int echoPin_REVERS = A4;
+
+long duration_HEAD;
+int dist_HEAD;
+long duration_REVERS;
+int dist_REVERS;
+
+int motorSpeed = 200;
+const int maxSpeed = 255;
+const int minSpeed = 0;
+const int speedStep = 20;
+
+Servo myServo;
+
+// ----- buzzer timing variables -----
+bool buzzerState = false;
+unsigned long previousBuzzerMillis = 0;
+const unsigned long buzzerInterval = 300;
+
+// ----- servo movement (non-blocking, continuous) -----
+unsigned long servoMoveStart = 0;
+const unsigned long servoStepDelay = 500;
+int servoStep = 0;
+bool servoActive = false;
+
+void setup() {
+  pinMode(ENA, OUTPUT);
+  pinMode(ENB, OUTPUT);
+  pinMode(IN1, OUTPUT);
+  pinMode(IN2, OUTPUT);
+  pinMode(IN3, OUTPUT);
+  pinMode(IN4, OUTPUT);
+  pinMode(led_4, OUTPUT);
+  pinMode(led_revers, OUTPUT);
+  pinMode(buzzer, OUTPUT);
+
+  pinMode(trigPin_HEAD, OUTPUT);
+  pinMode(echoPin_HEAD, INPUT);
+  pinMode(trigPin_REVERS, OUTPUT);
+  pinMode(echoPin_REVERS, INPUT);
+
+  myServo.attach(9);
+  digitalWrite(led_4, HIGH);
+  digitalWrite(led_revers, LOW);
+  digitalWrite(buzzer, LOW);
+
+  bluetooth.begin(115200);
+
+  
+  moveServoCycle();
+}
+
+void loop() {
+  if (bluetooth.available()) {
+    char command = bluetooth.read();
+
+    float frontDistance = readUltrasonic(trigPin_HEAD, echoPin_HEAD);
+    float backDistance = readUltrasonic(trigPin_REVERS, echoPin_REVERS);
+
+    if (command == 'F' && frontDistance < 10) stopMotors();
+   else if (command == 'B' && backDistance < 10) stopMotors();
+else {
+    switch (command) {
+      case 'F': moveForward(); break;
+      case 'B': moveBackward(); break;
+      case 'L': turnLeft(); break;
+      case 'R': turnRight(); break;
+      case 'S': stopMotors(); break;
+      case 'X': increaseSpeed(); break;
+      case 'Z': decreaseSpeed(); break;
+    }
+}
+  }
+
+  updateServoMovement();  
+}
+
+
+void moveServoCycle() {
+  servoActive = true;
+  servoStep = 0;
+  servoMoveStart = millis();
+  myServo.write(135);  
+}
+
+void updateServoMovement() {
+  if (servoActive && millis() - servoMoveStart >= servoStepDelay) {
+    servoMoveStart = millis();
+    servoStep++;
+
+    if (servoStep == 1) {
+      myServo.write(45); 
+    } else if (servoStep == 2) {
+      myServo.write(90); 
+    } else {
+      servoActive = false;
+      moveServoCycle();  
+    }
+  }
+}
+
+
+float readUltrasonic(int trigPin, int echoPin) {
+  digitalWrite(trigPin, LOW);
+  delayMicroseconds(2);
+  digitalWrite(trigPin, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(trigPin, LOW);
+
+  long duration = pulseIn(echoPin, HIGH);
+  float distance = duration * 0.034 / 2.0;
+  return distance;
+}
+
+
+void reverseBuzzer() {
+  unsigned long currentMillis = millis();
+  if (currentMillis - previousBuzzerMillis >= buzzerInterval) {
+    previousBuzzerMillis = currentMillis;
+    buzzerState = !buzzerState;
+    digitalWrite(buzzer, buzzerState ? HIGH : LOW);
+  }
+}
+
+
+void moveForward() {
+  digitalWrite(buzzer, LOW);
+  digitalWrite(led_revers, LOW);
+  digitalWrite(IN1, HIGH); digitalWrite(IN2, LOW);
+  digitalWrite(IN3, HIGH); digitalWrite(IN4, LOW);
+  analogWrite(ENA, motorSpeed);
+  analogWrite(ENB, motorSpeed);
+}
+
+void moveBackward() {
+  reverseBuzzer();
+  digitalWrite(led_revers, HIGH);
+  digitalWrite(IN1, LOW); digitalWrite(IN2, HIGH);
+  digitalWrite(IN3, LOW); digitalWrite(IN4, HIGH);
+  analogWrite(ENA, motorSpeed);
+  analogWrite(ENB, motorSpeed);
+}
+
+void turnLeft() {
+  digitalWrite(buzzer, LOW);
+  digitalWrite(led_revers, LOW);
+  digitalWrite(IN1, LOW); digitalWrite(IN2, LOW);
+  digitalWrite(IN3, HIGH); digitalWrite(IN4, LOW);
+  analogWrite(ENA, 0);
+  analogWrite(ENB, motorSpeed);
+}
+
+void turnRight() {
+  digitalWrite(buzzer, LOW);
+  digitalWrite(led_revers, LOW);
+  digitalWrite(IN1, HIGH); digitalWrite(IN2, LOW);
+  digitalWrite(IN3, LOW); digitalWrite(IN4, LOW);
+  analogWrite(ENA, motorSpeed);
+  analogWrite(ENB, 0);
+}
+
+void stopMotors() {
+  digitalWrite(buzzer, LOW);
+  digitalWrite(led_revers, LOW);
+  digitalWrite(IN1, LOW); digitalWrite(IN2, LOW);
+  digitalWrite(IN3, LOW); digitalWrite(IN4, LOW);
+  analogWrite(ENA, 0);
+  analogWrite(ENB, 0);
+}
+
+
+void increaseSpeed() {
+  motorSpeed += speedStep;
+  if (motorSpeed > maxSpeed) motorSpeed = maxSpeed;
+  sendSpeed();
+}
+
+void decreaseSpeed() {
+  motorSpeed -= speedStep;
+  if (motorSpeed < minSpeed) motorSpeed = minSpeed;
+  sendSpeed();
+}
+
+
+void sendSpeed() {
+  bluetooth.print("Current Speed: ");
+  bluetooth.println(motorSpeed);
+
+  Serial.print("Current Speed: ");
+  Serial.println(motorSpeed);
+}

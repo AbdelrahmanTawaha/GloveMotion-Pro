@@ -1,0 +1,82 @@
+#include <Adafruit_MPU6050.h>
+#include <Adafruit_Sensor.h>
+#include <Wire.h>
+#include <SoftwareSerial.h>
+
+// RX = 10، TX = 11
+SoftwareSerial bluetooth(10, 11);
+
+Adafruit_MPU6050 mpu;
+
+
+int x, y;
+
+
+const int speedUpBtn = 2;
+const int speedDownBtn = 3;
+
+bool lastSpeedUpState = HIGH;
+bool lastSpeedDownState = HIGH;
+
+void setup() {
+
+  bluetooth.begin(115200);
+
+
+  if (!mpu.begin()) {
+    while (1); 
+  }
+
+  mpu.setAccelerometerRange(MPU6050_RANGE_8_G);
+  mpu.setGyroRange(MPU6050_RANGE_500_DEG);
+  mpu.setFilterBandwidth(MPU6050_BAND_21_HZ);
+  delay(100);
+
+ 
+  pinMode(speedUpBtn, INPUT_PULLUP);
+  pinMode(speedDownBtn, INPUT_PULLUP);
+}
+
+void loop() {
+ 
+  sensors_event_t a, g, temp;
+  mpu.getEvent(&a, &g, &temp);
+
+  x = a.acceleration.x;
+  y = a.acceleration.y;
+
+
+  if (x >= -3 && x <= 3 && y >= -3 && y <= 3) {
+    bluetooth.write('S');  // Stop
+  } 
+  else if (x >= -3 && x <= 3 && y <= -4) {
+    bluetooth.write('F');  // Forward
+  } 
+  else if (x >= -3 && x <= 3 && y >= 4) {
+    bluetooth.write('B');  // Backward
+  } 
+  else if (x >= 4 && y >= -3 && y <= 3) {
+    bluetooth.write('L');  // Left
+  } 
+  else if (x <= -4 && y >= -3 && y <= 3) {
+    bluetooth.write('R');  // Right
+  }
+
+
+  bool currentUp = digitalRead(speedUpBtn);
+  if (currentUp == LOW && lastSpeedUpState == HIGH) {
+    bluetooth.write('X');  // Increase speed
+    delay(200);
+  }
+  lastSpeedUpState = currentUp;
+
+
+  bool currentDown = digitalRead(speedDownBtn);
+  if (currentDown == LOW && lastSpeedDownState == HIGH) {
+    bluetooth.write('Z');  // Decrease speed
+    delay(200);  
+  }
+  lastSpeedDownState = currentDown;
+
+  delay(100);  
+}
